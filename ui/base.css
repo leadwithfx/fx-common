@@ -1,0 +1,26 @@
+/* fx-common base.css: unbranded layout and components. All colours and fonts come from design tokens.
+   Each app sets the token values in its own theme.css, loaded after this file. */
+:root { --ink: #1d1b2e; --muted: #5f5b78; --line: #e2e0ec; --brand: #333; --bg: #fff; --surface: #fff; --ok: #1e7a46; --bad: #b3261e;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 10px; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 var(--font); color: var(--ink); background: var(--bg); }
+#bar { display: flex; gap: 16px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
+#bar .brand { font-weight: 700; color: var(--brand); text-decoration: none; font-size: 18px; }
+.grow { flex: 1; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; }
+h1 { font-size: 28px; margin: 8px 0 4px; } h2 { font-size: 20px; margin: 28px 0 8px; }
+.muted { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin: 12px 0; }
+label { display: block; font-weight: 600; margin: 12px 0 4px; }
+input, select, textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--surface); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; } .row > * { flex: 1 1 140px; }
+.btn, button { display: inline-block; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--brand); background: var(--brand); color: #fff; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+button.secondary { background: var(--surface); color: var(--brand); }
+button.link { background: none; border: 0; color: var(--brand); padding: 0; font-weight: 500; }
+a { color: var(--brand); }
+.flash { padding: 10px 14px; border-radius: 8px; background: #e8f5ee; color: var(--ok); margin: 12px 0; }
+.flash.bad { background: #fdecea; color: var(--bad); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 13px; background: #efeef5; }
+.pill.confirmed, .pill.published { background: #e8f5ee; color: var(--ok); } .pill.pending, .pill.draft { background: #fff4e0; color: #8a5300; }
+.ref { font: 600 28px/1.2 ui-monospace, monospace; letter-spacing: 2px; }

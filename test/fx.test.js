@@ -1,0 +1,129 @@
+// fx-common tests: validation, crypto, router + CSRF, Google sign-in + sessions, outbox retry, guard.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import { str, int, date, oneOf, isEmail, safeEqual, hmac, iso, createApp, googleAuth, createOutbox, rateLimit, humanOk, safeNext, HttpError } from '../src/index.mjs';
+import { makeD1 } from '../dev/host.mjs';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fx-'));
+const sqlDir = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'sql');
+const migDir = path.join(tmp, 'mig');
+fs.mkdirSync(migDir);
+for (const f of fs.readdirSync(sqlDir)) fs.copyFileSync(path.join(sqlDir, f), path.join(migDir, f));
+fs.writeFileSync(path.join(migDir, 'zz_users.sql'), 'CREATE TABLE users(id TEXT PRIMARY KEY, sub TEXT, email TEXT UNIQUE, admin INTEGER);');
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('validation throws 400 with readable messages', () => {
+  assert.equal(str('  hi  ', 'Name', 1, 5), 'hi');
+  assert.throws(() => str('', 'Name', 1, 5), (e) => e instanceof HttpError && e.status === 400 && /Name/.test(e.message));
+  assert.throws(() => int('3.5', 'Count', 0, 9), /whole number/);
+  assert.equal(date('2026-11-29T08:00:00.123Z', 'When'), '2026-11-29T08:00:00Z');
+  assert.throws(() => oneOf('x', 'Kind', ['a']), /one of: a/);
+  assert.equal(isEmail('a@b.co'), true);
+  assert.equal(isEmail('a@b'), false);
+});
+
+test('crypto helpers', async () => {
+  assert.equal(safeEqual('abc', 'abc'), true);
+  assert.equal(safeEqual('abc', 'abd'), false);
+  assert.equal((await hmac('k', 'm')).length, 64);
+  assert.match(iso(0), /^1970-01-01T00:00:00Z$/);
+  assert.equal(safeNext('/a?b=1#c'), '/a?b=1#c');
+  assert.equal(safeNext('//evil.com'), '/');
+  assert.equal(safeNext('https://evil.com'), '/');
+});
+
+test('router: params, CSRF header, errors and static fallthrough', async () => {
+  const app = createApp();
+  app.route('GET', '/api/things/:id', (c) => ({ id: c.params.id }));
+  app.route('POST', '/api/things', (c) => [201, { got: c.body.x }]);
+  app.route('GET', '/api/boom', () => { throw new Error('secret detail'); });
+  const env = { DB: makeD1(':memory:'), ASSETS: { fetch: async () => new Response('page') } };
+  const call = (m, p, body, h = {}) => app.fetch(new Request('http://x' + p, { method: m, headers: h, body: body && JSON.stringify(body) }), env, null);
+  assert.deepEqual(await (await call('GET', '/api/things/a%20b')).json(), { id: 'a b' });
+  assert.equal((await call('POST', '/api/things', { x: 1 })).status, 403);
+  const ok = await call('POST', '/api/things', { x: 1 }, { 'x-requested-with': 'fx' });
+  assert.equal(ok.status, 201);
+  const boom = await call('GET', '/api/boom');
+  assert.equal(boom.status, 500);
+  assert.doesNotMatch(await boom.text(), /secret detail/);
+  assert.equal((await call('GET', '/api/nope')).status, 404);
+  const page = await call('GET', '/index.html');
+  assert.equal(await page.text(), 'page');
+  assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
+  assert.equal((await call('GET', '/healthz')).status, 200);
+});
+
+test('Google sign-in: state check, claim checks, session cookie, logout', async () => {
+  const DB = makeD1(path.join(tmp, 'auth.db'), migDir);
+  let claims;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u) => (String(u).includes('token') ? new Response(JSON.stringify({ id_token: 'x.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.y' })) : realFetch(u));
+  try {
+    const app = createApp();
+    googleAuth(app, {
+      cookieName: 't_session',
+      findUser: (d, id) => d.one('SELECT * FROM users WHERE id=?', id),
+      upsertUser: async (c, u) => {
+        await c.d.run('INSERT INTO users(id,sub,email,admin) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET sub=excluded.sub', u.sub, u.sub, u.email, u.isAdmin ? 1 : 0);
+        return { id: u.sub, ttlMs: 3600000 };
+      },
+    });
+    const app2 = app;
+    app2.route('GET', '/api/me', (c) => ({ user: c.user && c.user.email }));
+    const env = { DB, ASSETS: null, GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 's', ADMIN_EMAILS: 'Boss@x.com' };
+    let jar = '';
+    const call = async (p, m = 'GET') => {
+      const r = await app2.fetch(new Request('https://app.test' + p, { method: m, headers: { cookie: jar, 'x-requested-with': 'fx' } }), env, null);
+      for (const s of r.headers.getSetCookie()) { const kv = s.split(';')[0]; const k = kv.split('=')[0]; jar = jar.split('; ').filter((x) => x && !x.startsWith(k + '=')).concat(kv).join('; '); }
+      return r;
+    };
+    const start = await call('/api/auth/google/start?next=/after');
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    claims = { iss: 'https://accounts.google.com', aud: 'other', exp: Date.now() / 1000 + 60, email_verified: true, email: 'boss@x.com', sub: 'u1' };
+    assert.match((await call(`/api/auth/google/callback?state=${state}&code=c`)).headers.get('location'), /login=denied/, 'wrong audience');
+    await call('/api/auth/google/start');
+    const state2 = new URL((await call('/api/auth/google/start?next=/after')).headers.get('location')).searchParams.get('state');
+    claims.aud = 'cid';
+    const cb = await call(`/api/auth/google/callback?state=${state2}&code=c`);
+    assert.equal(cb.headers.get('location'), '/after');
+    assert.match(cb.headers.getSetCookie().join(), /t_session=[^;]{40,}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=3600; Secure/);
+    assert.equal((await (await call('/api/me')).json()).user, 'boss@x.com');
+    assert.equal((await DB.prepare('SELECT admin FROM users').first()).admin, 1, 'ADMIN_EMAILS is case-insensitive');
+    await call('/api/logout', 'POST');
+    assert.equal((await (await call('/api/me')).json()).user, null);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test('outbox: sends, retries with backoff, drops null renders', async () => {
+  const DB = makeD1(path.join(tmp, 'mail.db'), migDir);
+  let fail = true;
+  const box = createOutbox(async (env, d, template, p) => {
+    if (template === 'skip') return null;
+    if (fail) throw new Error('render failed');
+    return { subject: 'Hi ' + p.n, html: '<p>x</p>', text: 'x' };
+  });
+  const env = { DB, DRY_RUN: '1' };
+  globalThis.__mail = [];
+  await box.queue({ d: { run: (s, ...a) => DB.prepare(s).bind(...a).run() }, env }, 'a@x.com', 'hello', { n: 1 });
+  let row = await DB.prepare('SELECT * FROM email_outbox').first();
+  assert.equal(row.attempts, 1);
+  assert.ok(Date.parse(row.next_try_at) > Date.now() + 4 * 60000, 'first retry about 5 minutes later');
+  fail = false;
+  await DB.prepare('UPDATE email_outbox SET next_try_at=?').bind(iso(0)).run();
+  await box.drain(env);
+  assert.equal(globalThis.__mail[0].subject, 'Hi 1');
+  assert.equal(await DB.prepare('SELECT * FROM email_outbox').first(), null);
+  await box.queue({ d: { run: (s, ...a) => DB.prepare(s).bind(...a).run() }, env }, 'a@x.com', 'skip', {});
+  assert.equal(await DB.prepare('SELECT * FROM email_outbox').first(), null);
+});
+
+test('guard: rate limit and Turnstile switch off cleanly', async () => {
+  await rateLimit({}, 'k');
+  await assert.rejects(rateLimit({ LIMITER: { limit: async () => ({ success: false }) } }, 'k'), (e) => e.status === 429);
+  await rateLimit({ LIMITER: { limit: async () => { throw new Error('down'); } } }, 'k');
+  assert.equal(await humanOk({}, null), true);
+  assert.equal(await humanOk({ TURNSTILE_SECRET: 's' }, 'short'), false);
+});

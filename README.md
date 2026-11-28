@@ -1,0 +1,55 @@
+# fx-common
+
+Shared building blocks for Freddie Xavier's Cloudflare Worker apps (EventFX, Tiny Skool, the Lead with FX site). Built with Claude.
+
+fx-common holds behaviour only. Each app keeps its own brand: colours, fonts and logo live in the app's `theme.css` as design tokens, on top of the unbranded `ui/base.css` here.
+
+## Modules
+
+| Import | What it gives you |
+| --- | --- |
+| `fx-common/core` | `HttpError`, `iso`, Web Crypto helpers (`randToken`, `sha256`, `hmac`, `safeEqual`), D1 wrapper `db()`, validators (`str`, `int`, `date`, `oneOf`, `isEmail`), `htmlEsc` |
+| `fx-common/http` | `createApp()` router with CSRF header check, JSON errors, security headers and static assets; `send`, `cookie`, `parseCookies` |
+| `fx-common/auth` | `googleAuth(app, { cookieName, findUser, upsertUser })`: Google sign-in (OIDC code flow), database sessions, logout, `ADMIN_EMAILS` |
+| `fx-common/mail` | `createOutbox(render)`: Brevo transactional email through a D1 outbox with retry backoff; `sendBrevo` |
+| `fx-common/guard` | `humanOk` (Turnstile), `rateLimit` (Workers rate limit binding), `clientIp` |
+| `fx-common/dev` | `startHost()`: runs a Worker on Node with SQLite standing in for D1, for local runs and tests |
+| `ui/fx.js`, `ui/base.css` | Browser kit: fetch wrapper with the CSRF header, DOM builder, sign-in bar, unbranded layout using design tokens |
+| `sql/` | Tables the modules need (`sessions`, `email_outbox`); copy into the app's migrations |
+
+`fx-common` (the root import) re-exports everything except the Node-only dev host.
+
+## Using it in an app
+
+```jsonc
+// package.json
+"dependencies": { "fx-common": "github:leadwithfx/fx-common#v0.1.0" }
+```
+
+```js
+import { createApp, googleAuth, createOutbox } from 'fx-common';
+const app = createApp();
+googleAuth(app, { cookieName: 'app_session', findUser, upsertUser });
+app.route('GET', '/api/things/:id', (c) => ({ id: c.params.id }));
+export default { fetch: app.fetch };
+```
+
+Apps pin a tag, so a change here never reaches an app until that app moves to the new tag.
+
+## Migration plan
+
+| App | Replaces with fx-common | Keeps its own |
+| --- | --- | --- |
+| EventFX | Done in v0.1.0: router, sign-in, sessions, outbox, dev host, browser kit | Events, bookings, theme |
+| learning-quest (Tiny Skool) | Router, Google sign-in, sessions, Brevo mail, dev host | Lessons, quests, AI features, theme |
+| leadwithfx site worker | Brevo outbox, Turnstile, rate limit, validation | Quiz and subscribe flows, theme |
+
+## Tests
+
+```
+npm test
+```
+
+## Licence
+
+All rights reserved. Public to read, not licensed for reuse.
