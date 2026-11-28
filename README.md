@@ -23,7 +23,7 @@ fx-common holds behaviour only. Each app keeps its own brand: colours, fonts and
 
 ```jsonc
 // package.json
-"dependencies": { "fx-common": "github:leadwithfx/fx-common#v0.1.0" }
+"dependencies": { "fx-common": "github:leadwithfx/fx-common#<commit sha>" }
 ```
 
 ```js
@@ -34,7 +34,13 @@ app.route('GET', '/api/things/:id', (c) => ({ id: c.params.id }));
 export default { fetch: app.fetch };
 ```
 
-Apps pin a tag, so a change here never reaches an app until that app moves to the new tag.
+Apps pin a commit (each release is listed below), so a change here never reaches an app until that app moves its pin.
+
+## Releases
+
+| Version | Commit | Notes |
+| --- | --- | --- |
+| 0.1.0 | `2e5bbab` | First release: router, Google sign-in, sessions, Brevo outbox, guard, dev host, browser kit |
 
 ## Migration plan
 
