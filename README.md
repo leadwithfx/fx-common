@@ -25,7 +25,7 @@ Team rules (the per-app kill switch, hostnames and repo rules) are in [STANDARDS
 
 ```jsonc
 // package.json
-"dependencies": { "fx-common": "github:leadwithfx/fx-common#<commit sha>" }
+"dependencies": { "fx-common": "github:leadwithfx/fx-common#<commit sha>" }   // needs build credentials while this repo is private
 ```
 
 ```js
@@ -36,7 +36,7 @@ app.route('GET', '/api/things/:id', (c) => ({ id: c.params.id }));
 export default { fetch: app.fetch };
 ```
 
-Apps pin a commit (each release is listed below), so a change here never reaches an app until that app moves its pin.
+Apps pin a commit (each release is listed below), so a change here never reaches an app until that app moves its pin. While this repo is private, apps copy it into `vendor/fx-common` at the pinned commit with a sync script (Tiny Skool has `scripts/sync-fx-common.sh`), so a Cloudflare build needs no token.
 
 ## Releases
 
@@ -52,7 +52,7 @@ Apps pin a commit (each release is listed below), so a change here never reaches
 | App | Replaces with fx-common | Keeps its own |
 | --- | --- | --- |
 | EventFX | Done in v0.1.0: router, sign-in, sessions, outbox, dev host, browser kit | Events, bookings, theme |
-| learning-quest (Tiny Skool) | Router, Google sign-in, sessions, Brevo mail, dev host | Lessons, quests, AI features, theme |
+| learning-quest (Tiny Skool) | Done 29 Nov 2026 on v0.2.2: router, CSRF check, kill switch, Google sign-in plumbing, Brevo send, PBKDF2 helpers, dev host | Student and staff session tables, sign-in rules, pages, lessons, quests, AI features, theme |
 | leadwithfx site worker | Brevo outbox, Turnstile, rate limit, validation | Quiz and subscribe flows, theme |
 
 ## Tests

@@ -25,6 +25,7 @@ Any app can be switched off without a deploy and without touching the others.
 ## Repositories
 
 - Every repo is private except `leadwithfx`, the public profile repo.
-- Apps pin fx-common by commit SHA and move the pin deliberately. A private dependency needs build credentials, so give Workers Builds access before an app installs fx-common from GitHub.
+- Apps pin fx-common by commit SHA and move the pin deliberately. fx-common is private, so apps copy it into `vendor/fx-common` with a sync script and record the commit, which means a Cloudflare build needs no GitHub token.
+- The kill switch comes from fx-common: pass `appName` to `createApp` and the `switch:<appName>` check runs before anything else.
 - Secrets live in Cloudflare settings, never in a repo.
 - Decisions that shape an app are written as ADRs in that app's `docs/adr/`.
