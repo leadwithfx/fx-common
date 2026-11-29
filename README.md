@@ -16,6 +16,7 @@ fx-common holds behaviour only. Each app keeps its own brand: colours, fonts and
 | `fx-common/dev` | `startHost()`: runs a Worker on Node with SQLite standing in for D1, for local runs and tests |
 | `ui/fx.js`, `ui/base.css` | Browser kit: fetch wrapper with the CSRF header, DOM builder, sign-in bar, unbranded layout using design tokens |
 | `src/health.mjs` | Endpoint checks, rolling uptime record, e-mail alerts and a status view (see STANDARDS.md, Observability) |
+| `src/access.mjs` | Verified Cloudflare Access identity from the signed token (see STANDARDS.md, Gated areas) |
 | `sql/` | Tables the modules need (`sessions`, `email_outbox`); copy into the app's migrations |
 
 `fx-common` (the root import) re-exports everything except the Node-only dev host.

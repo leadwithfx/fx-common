@@ -43,3 +43,11 @@ Every app is watched from one place and can be seen on one page. A new app is no
 
 Decision owner: Freddie Xavier. Known limit: the monitor runs on the same platform as the apps, so a platform-wide outage would silence it too.
 
+## Gated areas (Cloudflare Access)
+
+1. **Cover every hostname.** An Access application only protects the hostnames and paths listed in its destinations. When a Worker gains a hostname, add that hostname with the same gated paths to the Access application in the same change. A Worker served on a hostname that Access does not cover receives no identity from Access.
+2. **Read the signed token, never the plain header.** Use `accessEmail(request, env)` from the access module, with `ACCESS_TEAM` and `ACCESS_AUD` set in `wrangler.jsonc` (neither is secret). With both set, only a verified `Cf-Access-Jwt-Assertion` counts and the plain `Cf-Access-Authenticated-User-Email` header is ignored, because a visitor can send that header on any hostname Access does not cover.
+3. **Decide the role in the Worker.** Access proves who the person is. The Worker still decides what that person may do (owner by `OWNER_EMAIL`, others from stored records).
+
+Decision owner: Freddie Xavier. First applied to the portfolio Worker on 29 Nov 2026 after a review found its custom hostnames outside the Access application.
+
