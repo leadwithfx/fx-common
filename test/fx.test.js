@@ -275,3 +275,14 @@ test('access: verifies the signed token and ignores the plain header once config
   const signed = new Request('https://x/', { headers: { 'Cf-Access-Jwt-Assertion': await mint(good) } });
   assert.equal(await accessEmail(signed, { ACCESS_TEAM: team, ACCESS_AUD: aud }, opts), 'me@example.com');
 });
+
+test('health: the shown response time is the median of recent passes, so one cold start is not a slow app', async () => {
+  const { runMonitor, statusSummary } = await import('../src/health.mjs');
+  const store = new Map();
+  const REQUESTS = { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); } };
+  const env = { REQUESTS };
+  const t = [{ name: 'a', url: 'https://x/' }];
+  for (const ms of [60, 70, 4000]) await runMonitor(env, t, { check: async () => [{ name: 'a', url: 'https://x/', ok: true, status: 200, ms }] });
+  const s = await statusSummary(env);
+  assert.equal(s.apps[0].ms, 70); assert.equal(s.apps[0].last, 4000);
+});

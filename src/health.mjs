@@ -1,10 +1,12 @@
 // fx-common health: synthetic endpoint checks, a rolling uptime record in KV, e-mail alerts, and a status view.
 // One monitor Worker runs checkTargets on a cron trigger and stores the result. Any app can then show it with statusSummary.
-// Needs the shared KV namespace bound as REQUESTS. Keys: health:latest, health:hist, health:fails:<name>, health:alerted:<name>.
+// Needs the shared KV namespace bound as REQUESTS. Keys: health:latest, health:hist, health:ms, health:fails:<name>, health:alerted:<name>.
 import { sendBrevo } from './mail.mjs';
 import { htmlEsc } from './core.mjs';
 
 const HIST_LEN = 288; // 24 hours at one check every 5 minutes
+const MS_KEEP = 5; // response times kept per target; the status view shows their median so one cold start does not read as a slow app
+const median = (a) => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
 
 /** Fetches each target { name, url, expect } and returns [{ name, url, ok, status, ms }]. expect is a substring the body must contain (optional). */
 export async function checkTargets(targets, { fetchFn = fetch, timeoutMs = 8000, now = () => Date.now() } = {}) {
@@ -31,7 +33,9 @@ export async function runMonitor(env, targets, { failAfter = 3, now = Date.now()
   if (!env.REQUESTS) return out;
   try {
     const hist = await getJson(env.REQUESTS, 'health:hist', {});
+    const msHist = await getJson(env.REQUESTS, 'health:ms', {});
     for (const r of results) {
+      if (r.ok) { msHist[r.name] = [...(msHist[r.name] || []), r.ms].slice(-MS_KEEP); r.last = r.ms; r.ms = median(msHist[r.name]); }
       hist[r.name] = ((hist[r.name] || '') + (r.ok ? '1' : '0')).slice(-HIST_LEN);
       const fk = 'health:fails:' + r.name, ak = 'health:alerted:' + r.name;
       if (r.ok) {
@@ -44,6 +48,7 @@ export async function runMonitor(env, targets, { failAfter = 3, now = Date.now()
       }
     }
     await env.REQUESTS.put('health:hist', JSON.stringify(hist));
+    await env.REQUESTS.put('health:ms', JSON.stringify(msHist));
     await env.REQUESTS.put('health:latest', JSON.stringify({ at: new Date(now).toISOString(), results }));
   } catch (e) { console.error('monitor', e); }
   return out;
