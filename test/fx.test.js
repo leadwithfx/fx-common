@@ -247,3 +247,31 @@ test('healthz: 200 with the app name, 503 when the database fails', async () => 
   const bad = await app.fetch(new Request('https://x/healthz'), { DB: { prepare: () => ({ first: async () => { throw new Error('down'); } }) } }, {});
   assert.equal(bad.status, 503);
 });
+
+test('access: verifies the signed token and ignores the plain header once configured', async () => {
+  const { verifyAccessJwt, accessEmail } = await import('../src/access.mjs');
+  const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const jwk = { ...(await crypto.subtle.exportKey('jwk', kp.publicKey)), kid: 'k1', alg: 'RS256' };
+  const team = 'team.cloudflareaccess.com', aud = 'AUD1', now = 1_800_000_000_000;
+  const enc = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const mint = async (claims, key = kp.privateKey) => {
+    const head = enc({ alg: 'RS256', kid: 'k1' }), body = enc(claims);
+    const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(head + '.' + body)));
+    return head + '.' + body + '.' + btoa(String.fromCharCode(...sig)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const fetchFn = async () => new Response(JSON.stringify({ keys: [jwk] }));
+  const good = { iss: 'https://' + team, aud: [aud], email: 'Me@Example.com', exp: now / 1000 + 600 };
+  const opts = { team, aud, fetchFn, now };
+  assert.equal(await verifyAccessJwt(await mint(good), opts), 'me@example.com');
+  assert.equal(await verifyAccessJwt(await mint({ ...good, exp: now / 1000 - 1 }), opts), null);
+  assert.equal(await verifyAccessJwt(await mint({ ...good, aud: ['other'] }), opts), null);
+  assert.equal(await verifyAccessJwt(await mint({ ...good, iss: 'https://evil.example.com' }), opts), null);
+  const other = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  assert.equal(await verifyAccessJwt(await mint(good, other.privateKey), opts), null);
+  assert.equal(await verifyAccessJwt('a.b.c', opts), null);
+  const forged = new Request('https://x/', { headers: { 'Cf-Access-Authenticated-User-Email': 'owner@example.com' } });
+  assert.equal(await accessEmail(forged, { ACCESS_TEAM: team, ACCESS_AUD: aud }, opts), null);
+  assert.equal(await accessEmail(forged, {}), 'owner@example.com');
+  const signed = new Request('https://x/', { headers: { 'Cf-Access-Jwt-Assertion': await mint(good) } });
+  assert.equal(await accessEmail(signed, { ACCESS_TEAM: team, ACCESS_AUD: aud }, opts), 'me@example.com');
+});
