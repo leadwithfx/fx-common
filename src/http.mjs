@@ -73,7 +73,11 @@ export function createApp({ csrfHeader = ['x-requested-with', 'fx'], loadUser, a
     const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
     routes.push({ method, re, keys, handler, opts });
   };
-  route('GET', '/healthz', () => ({ ok: true }));
+  route('GET', '/healthz', async (c) => {
+    // Answers 200 only when the app can reach its database, so the monitor sees a broken binding as down.
+    if (c.env.DB) { try { await c.env.DB.prepare('SELECT 1').first(); } catch { throw new HttpError(503, 'Database unavailable'); } }
+    return { ok: true, app: appName || null };
+  });
 
   async function fetch(req, env, ctx) {
     try {

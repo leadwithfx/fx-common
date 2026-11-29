@@ -29,3 +29,17 @@ Any app can be switched off without a deploy and without touching the others.
 - The kill switch comes from fx-common: pass `appName` to `createApp` and the `switch:<appName>` check runs before anything else.
 - Secrets live in Cloudflare settings, never in a repo.
 - Decisions that shape an app are written as ADRs in that app's `docs/adr/`.
+
+## Observability
+
+Every app is watched from one place and can be seen on one page. A new app is not finished until it is on the monitor.
+
+1. **Health route.** Each app answers `GET /healthz` with `{ ok: true, app }` and 200 when it can reach its database, and 503 when it cannot. `createApp` provides this route, and apps that do not use `createApp` add the same route by hand. The route is public and returns no data.
+2. **Monitor target.** Add the app to `TARGETS` in the clarity-report Worker (name and `/healthz` URL). The monitor checks every target every 5 minutes, keeps a rolling 24-hour record in the shared KV namespace (`health:*` keys), and emails `ALERT_EMAIL` after three failed checks in a row, then again on recovery. Add the target in the same change that first deploys the app.
+3. **Status page.** The portfolio Worker shows the record at `/admin/status` for the owner only, through `statusSummary` and `statusHtml` from the health module.
+4. **Traffic.** Turn on Cloudflare Web Analytics for the zone (automatic setup, cookieless) when the first hostname goes live.
+5. **Errors.** The Cloudflare monitor "Worker errors rising" (Observability, Monitors) covers every Worker on the account, so a new Worker needs no extra step.
+6. **Logs.** Write one JSON line per notable event with `console.log(JSON.stringify({ event, ... }))`, and keep Workers observability enabled in `wrangler.jsonc`. Never log email addresses, tokens or message bodies.
+
+Decision owner: Freddie Xavier. Known limit: the monitor runs on the same platform as the apps, so a platform-wide outage would silence it too.
+

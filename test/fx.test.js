@@ -239,3 +239,11 @@ test('health: records uptime, alerts once after three failures, and again on rec
   assert.match(statusHtml(s), /Up/);
   assert.match(statusHtml(null), /No checks/);
 });
+
+test('healthz: 200 with the app name, 503 when the database fails', async () => {
+  const app = createApp({ appName: 'demo' });
+  const ok = await app.fetch(new Request('https://x/healthz'), { DB: { prepare: () => ({ first: async () => ({}) }) } }, {});
+  assert.equal(ok.status, 200); assert.deepEqual(await ok.json(), { ok: true, app: 'demo' });
+  const bad = await app.fetch(new Request('https://x/healthz'), { DB: { prepare: () => ({ first: async () => { throw new Error('down'); } }) } }, {});
+  assert.equal(bad.status, 503);
+});
