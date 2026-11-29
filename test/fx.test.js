@@ -216,3 +216,26 @@ test('sendBrevo passes sender and reply-to through (dry run)', async () => {
   assert.deepEqual(globalThis.__mail[0].from, { email: 'f@x.com', name: 'F' });
   assert.equal(globalThis.__mail[0].replyTo, 'r@x.com');
 });
+
+test('health: records uptime, alerts once after three failures, and again on recovery', async () => {
+  const { runMonitor, statusSummary, statusHtml } = await import('../src/health.mjs');
+  const store = new Map();
+  const REQUESTS = { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); } };
+  const env = { REQUESTS, ALERT_EMAIL: 'me@example.com', DRY_RUN: '1' };
+  globalThis.__mail = [];
+  const t = [{ name: 'site', url: 'https://x/' }];
+  const down = async () => [{ name: 'site', url: 'https://x/', ok: false, status: 503, ms: 5 }];
+  const up = async () => [{ name: 'site', url: 'https://x/', ok: true, status: 200, ms: 5 }];
+  await runMonitor(env, t, { check: down }); await runMonitor(env, t, { check: down });
+  assert.equal(globalThis.__mail.length, 0);
+  const third = await runMonitor(env, t, { check: down });
+  assert.equal(third.alerts[0].kind, 'down'); assert.equal(globalThis.__mail.length, 1);
+  await runMonitor(env, t, { check: down });
+  assert.equal(globalThis.__mail.length, 1);
+  const back = await runMonitor(env, t, { check: up });
+  assert.equal(back.alerts[0].kind, 'recovered'); assert.equal(globalThis.__mail.length, 2);
+  const s = await statusSummary(env);
+  assert.equal(s.apps[0].uptime, 20);
+  assert.match(statusHtml(s), /Up/);
+  assert.match(statusHtml(null), /No checks/);
+});

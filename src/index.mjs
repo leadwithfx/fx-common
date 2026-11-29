@@ -4,3 +4,4 @@ export * from './http.mjs';
 export * from './auth.mjs';
 export * from './mail.mjs';
 export * from './guard.mjs';
+export * from './health.mjs';

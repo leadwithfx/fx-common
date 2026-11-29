@@ -1,6 +1,6 @@
 {
   "name": "fx-common",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "Shared building blocks for Lead with FX Cloudflare Workers: router, Google sign-in, sessions, Brevo outbox, Turnstile, validation and a local dev host.",
   "license": "UNLICENSED",
@@ -13,6 +13,7 @@
     "./auth": "./src/auth.mjs",
     "./mail": "./src/mail.mjs",
     "./guard": "./src/guard.mjs",
+    "./health": "./src/health.mjs",
     "./dev": "./dev/host.mjs",
     "./package.json": "./package.json"
   },
