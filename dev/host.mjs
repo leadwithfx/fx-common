@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp' };
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.ttf': 'font/ttf' };
 
 const arg = (v) => (v === undefined ? null : typeof v === 'boolean' ? Number(v) : v);
 class Stmt {
@@ -55,16 +55,18 @@ export function makeAssets(publicDir) {
 
 /**
  * Starts a local HTTP server for a Worker.
- * options: worker (the default export), publicDir, migrationsDir, dbFile, envKeys (read live from process.env), port, host.
+ * options: worker (the default export), publicDir, migrationsDir, dbFile, envKeys (read live from process.env), extraEnv (fixed extra bindings, e.g. a fake EMAIL), port, host.
+ * Sets cf-connecting-ip from the socket address, as Cloudflare does.
  */
-export function startHost({ worker, publicDir, migrationsDir, dbFile, envKeys = [], port = Number(process.env.PORT) || 3000, host = process.env.HOST || '127.0.0.1', name = 'Worker' }) {
+export function startHost({ worker, publicDir, migrationsDir, dbFile, envKeys = [], extraEnv = {}, port = Number(process.env.PORT) || 3000, host = process.env.HOST || '127.0.0.1', name = 'Worker' }) {
   fs.mkdirSync(path.dirname(dbFile), { recursive: true });
-  const env = { DB: makeD1(dbFile, migrationsDir), ASSETS: makeAssets(publicDir) };
+  const env = { DB: makeD1(dbFile, migrationsDir), ASSETS: makeAssets(publicDir), ...extraEnv };
   for (const k of envKeys) Object.defineProperty(env, k, { get: () => process.env[k], enumerable: true });
   const ctx = { waitUntil: (p) => { Promise.resolve(p).catch((e) => console.error(e)); } };
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const ch of req) chunks.push(ch);
     const headers = new Headers(); for (const [k, v] of Object.entries(req.headers)) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
+    headers.set('cf-connecting-ip', req.socket.remoteAddress || '?');
     const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks);
     const r = await worker.fetch(new Request(`http://${req.headers.host || 'localhost'}${req.url}`, { method: req.method, headers, body }), env, ctx);
     const out = {}; r.headers.forEach((v, k) => { out[k] = v; });
