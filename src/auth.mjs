@@ -41,7 +41,7 @@ export function googleFlow(app, { oauthCookie: cookieNameOverride, cookieName = 
 
   app.route('GET', '/api/auth/google/callback', async (c) => {
     const raw = String(c.cookies[cname] || ''), dot = raw.indexOf('.');
-    const saved = dot > 0 ? raw.slice(0, dot) : '', carried = dot > 0 ? raw.slice(dot + 1) : '';
+    const saved = dot > 0 ? raw.slice(0, dot) : raw, carried = dot > 0 ? raw.slice(dot + 1) : '';   // a cookie with no carried value is still a valid state
     const back = (why) => [302, '', { Location: failPath + why, 'Set-Cookie': stateCookie(c, '', 0) }];
     if (!on(c.env)) throw new HttpError(404, 'Google sign-in is not set up');
     const state = c.query.get('state'), code = c.query.get('code');

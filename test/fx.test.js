@@ -201,6 +201,9 @@ test('googleFlow: carried value survives the round trip and onClaims decides the
     assert.equal(cb.headers.get('location'), '/student');
     assert.match(cb.headers.getSetCookie().join(), /my_oauth=; .*Max-Age=0/);
     assert.match((await call('/api/auth/google/callback?state=zzz&code=c')).headers.get('location'), /login=denied/, 'state cookie is gone');
+    jar = 'my_oauth=' + state;   // a state cookie with nothing carried is still accepted, and onClaims sees an empty value
+    claims.email = 'kid@x.com';
+    assert.equal((await call(`/api/auth/google/callback?state=${state}&code=c`)).headers.get('location'), '/');
     const s2 = new URL((await call('/api/auth/google/start')).headers.get('location')).searchParams.get('state');
     claims.email = 'no@x.com';
     assert.match((await call(`/api/auth/google/callback?state=${s2}&code=c`)).headers.get('location'), /login=noaccess/);

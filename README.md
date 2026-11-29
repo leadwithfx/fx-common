@@ -42,6 +42,7 @@ Apps pin a commit (each release is listed below), so a change here never reaches
 
 | Version | Commit | Notes |
 | --- | --- | --- |
+| 0.2.2 | see git log | `googleFlow` accepts a state cookie with no carried value |
 | 0.2.1 | see git log | Dev host: extra bindings, client address header, more file types |
 | 0.2.0 | `47cbe84` | Kill switch and hooks in `createApp`, `googleFlow`, PBKDF2 helpers, per-message sender in `sendBrevo` |
 | 0.1.0 | `2e5bbab` | First release: router, Google sign-in, sessions, Brevo outbox, guard, dev host, browser kit |
