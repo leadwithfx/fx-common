@@ -8,10 +8,10 @@ fx-common holds behaviour only. Each app keeps its own brand: colours, fonts and
 
 | Import | What it gives you |
 | --- | --- |
-| `fx-common/core` | `HttpError`, `iso`, Web Crypto helpers (`randToken`, `sha256`, `hmac`, `safeEqual`), D1 wrapper `db()`, validators (`str`, `int`, `date`, `oneOf`, `isEmail`), `htmlEsc` |
-| `fx-common/http` | `createApp()` router with CSRF header check, JSON errors, security headers and static assets; `send`, `cookie`, `parseCookies` |
-| `fx-common/auth` | `googleAuth(app, { cookieName, findUser, upsertUser })`: Google sign-in (OIDC code flow), database sessions, logout, `ADMIN_EMAILS` |
-| `fx-common/mail` | `createOutbox(render)`: Brevo transactional email through a D1 outbox with retry backoff; `sendBrevo` |
+| `fx-common/core` | `HttpError`, `iso`, Web Crypto helpers (`randToken`, `sha256`, `hmac`, `safeEqual`, `hashSecret`, `checkSecret`), D1 wrapper `db()` (optional batch chunking), validators (`str`, `int`, `date`, `oneOf`, `isEmail`), `htmlEsc` |
+| `fx-common/http` | `createApp()` router with CSRF header check, JSON errors, security headers and static assets, a per-app kill switch (`appName`), and hooks (`context`, `afterRoute`, `staticHandler`, per-route body limit); `killSwitch`, `send`, `cookie`, `parseCookies` |
+| `fx-common/auth` | `googleAuth(app, { cookieName, findUser, upsertUser })`: Google sign-in (OIDC code flow), database sessions, logout, `ADMIN_EMAILS`. `googleFlow(app, { carry, onClaims })`: the same sign-in plumbing for apps that decide who may sign in themselves |
+| `fx-common/mail` | `createOutbox(render)`: Brevo transactional email through a D1 outbox with retry backoff; `sendBrevo` (sender and reply-to can be set per message) |
 | `fx-common/guard` | `humanOk` (Turnstile), `rateLimit` (Workers rate limit binding), `clientIp` |
 | `fx-common/dev` | `startHost()`: runs a Worker on Node with SQLite standing in for D1, for local runs and tests |
 | `ui/fx.js`, `ui/base.css` | Browser kit: fetch wrapper with the CSRF header, DOM builder, sign-in bar, unbranded layout using design tokens |
@@ -42,6 +42,7 @@ Apps pin a commit (each release is listed below), so a change here never reaches
 
 | Version | Commit | Notes |
 | --- | --- | --- |
+| 0.2.0 | see git log | Kill switch and hooks in `createApp`, `googleFlow`, PBKDF2 helpers, per-message sender in `sendBrevo` |
 | 0.1.0 | `2e5bbab` | First release: router, Google sign-in, sessions, Brevo outbox, guard, dev host, browser kit |
 
 ## Migration plan

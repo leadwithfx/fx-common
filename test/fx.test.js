@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { str, int, date, oneOf, isEmail, safeEqual, hmac, iso, createApp, googleAuth, createOutbox, rateLimit, humanOk, safeNext, HttpError } from '../src/index.mjs';
+import { str, int, date, oneOf, isEmail, safeEqual, hmac, iso, createApp, googleAuth, googleFlow, createOutbox, rateLimit, humanOk, safeNext, HttpError, killSwitch, hashSecret, checkSecret, randHex, sendBrevo, db } from '../src/index.mjs';
 import { makeD1 } from '../dev/host.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fx-'));
@@ -126,4 +126,90 @@ test('guard: rate limit and Turnstile switch off cleanly', async () => {
   await rateLimit({ LIMITER: { limit: async () => { throw new Error('down'); } } }, 'k');
   assert.equal(await humanOk({}, null), true);
   assert.equal(await humanOk({ TURNSTILE_SECRET: 's' }, 'short'), false);
+});
+
+test('kill switch: off key returns a 503 holding page, deleting it restores the app', async () => {
+  const kv = new Map();
+  const env = { DB: makeD1(':memory:'), ASSETS: { fetch: async () => new Response('page') }, REQUESTS: { get: async (k) => kv.get(k) ?? null } };
+  const app = createApp({ appName: 'demo', holding: { title: 'Demo is resting', message: 'Back soon.' } });
+  app.route('GET', '/api/ping', () => ({ ok: true }));
+  const call = (p) => app.fetch(new Request('http://x' + p), env, null);
+  assert.equal((await call('/api/ping')).status, 200);
+  kv.set('switch:demo', 'off');
+  const off = await call('/api/ping');
+  assert.equal(off.status, 503);
+  assert.equal(off.headers.get('cache-control'), 'no-store');
+  assert.equal(off.headers.get('retry-after'), '3600');
+  assert.equal(off.headers.get('x-robots-tag'), 'noindex');
+  assert.match(await off.text(), /Demo is resting/);
+  assert.equal((await call('/index.html')).status, 503, 'static pages are held too');
+  kv.set('switch:other', 'off');
+  kv.delete('switch:demo');
+  assert.equal((await call('/api/ping')).status, 200, 'other apps keys do not affect this one');
+  assert.equal(await killSwitch({}, 'demo'), null, 'no KV binding leaves the app on');
+  assert.equal(await killSwitch({ REQUESTS: { get: async () => { throw new Error('kv down'); } } }, 'demo'), null, 'a KV fault leaves the app on');
+});
+
+test('router hooks: context, afterRoute, staticHandler and a per-route body limit', async () => {
+  const seen = [];
+  const app = createApp({ context: async (c) => { c.extra = 'hi'; }, afterRoute: async (c) => { seen.push(c.url.pathname); }, staticHandler: async () => new Response('custom'), bodyLimit: 20 });
+  app.route('POST', '/api/small', (c) => ({ extra: c.extra }));
+  app.route('POST', '/api/big', (c) => ({ n: JSON.stringify(c.body).length }), { limit: 1000 });
+  const env = { DB: makeD1(':memory:') };
+  const call = (p, body) => app.fetch(new Request('http://x' + p, { method: 'POST', headers: { 'x-requested-with': 'fx' }, body: JSON.stringify(body) }), env, null);
+  assert.deepEqual(await (await call('/api/small', { a: 1 })).json(), { extra: 'hi' });
+  assert.equal((await call('/api/small', { text: 'x'.repeat(50) })).status, 413);
+  assert.equal((await call('/api/big', { text: 'x'.repeat(50) })).status, 200);
+  assert.deepEqual(seen, ['/api/small', '/api/big']);
+  assert.equal(await (await app.fetch(new Request('http://x/page'), env, null)).text(), 'custom');
+  const arr = await app.fetch(new Request('http://x/api/big', { method: 'POST', headers: { 'x-requested-with': 'fx' }, body: '[1,2]' }), env, null);
+  assert.equal((await arr.json()).n, 5, 'array bodies are passed through');
+});
+
+test('PBKDF2 secrets and chunked batches', async () => {
+  const salt = randHex(16);
+  const h = await hashSecret('1234', salt);
+  assert.equal(h.length, 64);
+  assert.equal(await checkSecret('1234', salt, h), true);
+  assert.equal(await checkSecret('1235', salt, h), false);
+  const calls = [];
+  const d = db({ prepare: (q) => ({ bind: () => q }), batch: async (x) => { calls.push(x.length); } }, { chunk: 50 });
+  await d.batch(Array.from({ length: 120 }, (_, i) => i));
+  assert.deepEqual(calls, [50, 50, 20]);
+});
+
+test('googleFlow: carried value survives the round trip and onClaims decides the outcome', async () => {
+  let claims;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u) => (String(u).includes('token') ? new Response(JSON.stringify({ id_token: 'x.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.y' })) : realFetch(u));
+  try {
+    const app = createApp();
+    googleFlow(app, { oauthCookie: 'my_oauth', carry: (c) => c.query.get('as') || 'admin', requireSub: false,
+      onClaims: async (c, cl, carried, back) => (cl.email === 'no@x.com' ? back('noaccess') : [302, '', { Location: '/' + carried, 'Set-Cookie': c.clearOauth }]) });
+    const env = { DB: makeD1(':memory:'), GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 's' };
+    let jar = '';
+    const call = async (p) => {
+      const r = await app.fetch(new Request('https://app.test' + p, { headers: { cookie: jar } }), env, null);
+      for (const sc of r.headers.getSetCookie()) { const kv = sc.split(';')[0]; const k = kv.split('=')[0]; jar = jar.split('; ').filter((x) => x && !x.startsWith(k + '=')).concat(kv).join('; '); }
+      return r;
+    };
+    const start = await call('/api/auth/google/start?as=student');
+    assert.match(start.headers.getSetCookie().join(), /my_oauth=[0-9a-f]{32}\.student; HttpOnly; SameSite=Lax; Path=\/api\/auth\/google; Max-Age=600/);
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    claims = { iss: 'https://accounts.google.com', aud: 'cid', exp: Date.now() / 1000 + 60, email_verified: true, email: 'Kid@x.com' };
+    const cb = await call(`/api/auth/google/callback?state=${state}&code=c`);
+    assert.equal(cb.headers.get('location'), '/student');
+    assert.match(cb.headers.getSetCookie().join(), /my_oauth=; .*Max-Age=0/);
+    assert.match((await call('/api/auth/google/callback?state=zzz&code=c')).headers.get('location'), /login=denied/, 'state cookie is gone');
+    const s2 = new URL((await call('/api/auth/google/start')).headers.get('location')).searchParams.get('state');
+    claims.email = 'no@x.com';
+    assert.match((await call(`/api/auth/google/callback?state=${s2}&code=c`)).headers.get('location'), /login=noaccess/);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test('sendBrevo passes sender and reply-to through (dry run)', async () => {
+  globalThis.__mail = [];
+  await sendBrevo({ DRY_RUN: '1' }, { to: 'a@b.co', subject: 's', html: 'h', text: 't', from: { email: 'f@x.com', name: 'F' }, replyTo: 'r@x.com' });
+  assert.deepEqual(globalThis.__mail[0].from, { email: 'f@x.com', name: 'F' });
+  assert.equal(globalThis.__mail[0].replyTo, 'r@x.com');
 });

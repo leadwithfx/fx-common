@@ -14,6 +14,16 @@ export const randToken = (n = 32) => b64url(crypto.getRandomValues(new Uint8Arra
 export const randHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 export const sha256 = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 export const uid = () => crypto.randomUUID();
+export const unhex = (h) => Uint8Array.from(h.match(/../g) || [], (x) => parseInt(x, 16));
+/** PBKDF2-SHA256 hash of a secret (a PIN or password). 100000 iterations is the most Workers allows. Returns hex. */
+export async function hashSecret(secret, saltHex, iterations = 100000) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(String(secret)), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(saltHex), iterations }, key, 256));
+}
+/** Checks a secret against a stored hash in constant time. */
+export async function checkSecret(secret, saltHex, hash, iterations = 100000) {
+  return safeEqual(await hashSecret(secret, saltHex, iterations), String(hash));
+}
 export async function hmac(secret, msg) {
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return hex(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
@@ -28,14 +38,14 @@ export function safeEqual(a, b) {
 
 /* ---------- D1 ---------- */
 /** Thin wrapper: d.one / d.all / d.run with bound args, d.q for batch statements. */
-export const db = (DB) => {
+export const db = (DB, { chunk = 0 } = {}) => {
   const q = (sql, ...a) => DB.prepare(sql).bind(...a);
   return {
     q,
     all: async (sql, ...a) => (await q(sql, ...a).all()).results,
     one: (sql, ...a) => q(sql, ...a).first(),
     run: (sql, ...a) => q(sql, ...a).run(),
-    batch: (stmts) => DB.batch(stmts),
+    batch: async (stmts) => { if (!chunk) return DB.batch(stmts); for (let i = 0; i < stmts.length; i += chunk) await DB.batch(stmts.slice(i, i + chunk)); },
   };
 };
 

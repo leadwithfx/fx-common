@@ -2,12 +2,13 @@
 // Needs the email_outbox table (sql/email_outbox.sql).
 import { db, iso } from './core.mjs';
 
-export async function sendBrevo(env, { to, subject, html, text }) {
-  if (env.DRY_RUN === '1') { (globalThis.__mail ||= []).push({ to, subject, html, text }); return; }
+/** from is { email, name } and replyTo an address; both are optional (the sender defaults to MAIL_FROM). */
+export async function sendBrevo(env, { to, subject, html, text, from, replyTo }) {
+  if (env.DRY_RUN === '1') { (globalThis.__mail ||= []).push({ to, subject, html, text, from, replyTo }); return; }
   if (!env.BREVO_API_KEY) throw new Error('BREVO_API_KEY is not set');
   const r = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST',
     headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ sender: { email: env.MAIL_FROM, name: env.MAIL_FROM_NAME || 'Lead with FX' }, to: [{ email: to }], subject, htmlContent: html, textContent: text }) });
+    body: JSON.stringify({ sender: from || { email: env.MAIL_FROM, name: env.MAIL_FROM_NAME || 'Lead with FX' }, to: [{ email: to }], subject, htmlContent: html, textContent: text, ...(replyTo ? { replyTo: { email: replyTo } } : {}) }) });
   if (!r.ok) throw new Error('Brevo ' + r.status);
 }
 
