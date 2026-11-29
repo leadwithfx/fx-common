@@ -19,6 +19,8 @@ fx-common holds behaviour only. Each app keeps its own brand: colours, fonts and
 
 `fx-common` (the root import) re-exports everything except the Node-only dev host.
 
+Team rules (the per-app kill switch, hostnames and repo rules) are in [STANDARDS.md](STANDARDS.md).
+
 ## Using it in an app
 
 ```jsonc
@@ -58,4 +60,4 @@ npm test
 
 ## Licence
 
-All rights reserved. Public to read, not licensed for reuse.
+All rights reserved. The repo is private.
